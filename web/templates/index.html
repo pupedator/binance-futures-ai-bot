@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Trading Bot — Dashboard</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+  <!-- ── Top Navigation ─────────────────────────────────────────────────── -->
+  <nav class="navbar">
+    <div class="nav-brand">
+      <span class="brand-icon">⚡</span>
+      <span class="brand-text">AI Trading Bot</span>
+      <span class="brand-sub">powered by Claude</span>
+    </div>
+
+    <div class="nav-status">
+      <span id="status-dot" class="dot dot-stopped"></span>
+      <span id="status-text" class="status-label">STOPPED</span>
+      <span id="mode-badge" class="badge badge-testnet">TESTNET</span>
+      <span id="uptime-display" class="uptime hidden"></span>
+    </div>
+
+    <div class="nav-controls">
+      <label class="live-toggle" title="Enable LIVE trading with real money">
+        <input type="checkbox" id="live-checkbox">
+        <span class="slider"></span>
+        <span class="toggle-label">Live Mode</span>
+      </label>
+      <button id="btn-start" class="btn btn-green">▶ Start</button>
+      <button id="btn-stop"  class="btn btn-red" disabled>■ Stop</button>
+    </div>
+  </nav>
+
+  <!-- ── Alert Banner ───────────────────────────────────────────────────── -->
+  <div id="alert-banner" class="alert-banner hidden"></div>
+
+  <!-- ── Stats Row ──────────────────────────────────────────────────────── -->
+  <section class="stats-row">
+    <div class="stat-card">
+      <div class="stat-icon">💰</div>
+      <div class="stat-info">
+        <div class="stat-label">Equity</div>
+        <div class="stat-value" id="s-equity">—</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">📈</div>
+      <div class="stat-info">
+        <div class="stat-label">Total P&L</div>
+        <div class="stat-value" id="s-pnl">—</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">📊</div>
+      <div class="stat-info">
+        <div class="stat-label">Open Positions</div>
+        <div class="stat-value" id="s-positions">0</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🔄</div>
+      <div class="stat-info">
+        <div class="stat-label">Total Trades</div>
+        <div class="stat-value" id="s-trades">0</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🎯</div>
+      <div class="stat-info">
+        <div class="stat-label">Win Rate</div>
+        <div class="stat-value" id="s-winrate">—</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">📉</div>
+      <div class="stat-info">
+        <div class="stat-label">Max Drawdown</div>
+        <div class="stat-value" id="s-drawdown">—</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Main Grid ──────────────────────────────────────────────────────── -->
+  <section class="main-grid">
+
+    <!-- Open Positions Table -->
+    <div class="card">
+      <div class="card-header">
+        <h3>Open Positions</h3>
+        <span id="pos-count" class="badge badge-neutral">0</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Symbol</th>
+              <th>Side</th>
+              <th>Qty</th>
+              <th>Entry</th>
+              <th>Mark</th>
+              <th>Unrealised P&L</th>
+            </tr>
+          </thead>
+          <tbody id="positions-body">
+            <tr class="empty-row">
+              <td colspan="6">No open positions</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Risk & Performance Metrics -->
+    <div class="card">
+      <div class="card-header"><h3>Risk Status</h3></div>
+      <div class="metrics-grid">
+        <div class="metric-item">
+          <span class="metric-label">Can Trade</span>
+          <span class="metric-value" id="m-can-trade">—</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Drawdown</span>
+          <span class="metric-value" id="m-drawdown">—</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Daily Limit Hit</span>
+          <span class="metric-value" id="m-daily-limit">—</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Peak Equity</span>
+          <span class="metric-value" id="m-peak-equity">—</span>
+        </div>
+      </div>
+
+      <div class="card-header" style="margin-top:1.5rem"><h3>Performance</h3></div>
+      <div class="metrics-grid">
+        <div class="metric-item">
+          <span class="metric-label">Profit Factor</span>
+          <span class="metric-value" id="m-pf">—</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Sharpe Ratio</span>
+          <span class="metric-value" id="m-sharpe">—</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Avg Win</span>
+          <span class="metric-value positive" id="m-avg-win">—</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">Avg Loss</span>
+          <span class="metric-value negative" id="m-avg-loss">—</span>
+        </div>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ── Live Log Console ───────────────────────────────────────────────── -->
+  <section class="log-section">
+    <div class="card">
+      <div class="card-header">
+        <h3>Live Log</h3>
+        <div class="log-actions">
+          <label class="checkbox-label">
+            <input type="checkbox" id="chk-autoscroll" checked>
+            Auto-scroll
+          </label>
+          <button id="btn-clear-log" class="btn btn-ghost">Clear</button>
+        </div>
+      </div>
+      <div id="log-console"></div>
+    </div>
+  </section>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

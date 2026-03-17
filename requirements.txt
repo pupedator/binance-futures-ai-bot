@@ -1,0 +1,34 @@
+# Core
+python-binance>=1.0.19
+python-dotenv>=1.0.1
+
+# Anthropic Claude API (the AI brain)
+anthropic>=0.40.0
+
+# Data / numerics  (use latest wheels — avoids build-from-source on Python 3.13)
+pandas>=2.2.3
+numpy>=2.0.0
+scipy>=1.14.0
+
+# Technical indicators
+ta>=0.11.0
+
+# AI / ML
+torch>=2.4.0
+scikit-learn>=1.5.0
+
+# Async HTTP (used by python-binance)
+aiohttp>=3.9.5
+requests>=2.31.0
+
+# Scheduling
+schedule>=1.2.2
+
+# Alerts
+python-telegram-bot>=21.2
+
+# Logging / monitoring
+rich>=13.7.1
+
+# Testing
+pytest>=8.0.0

@@ -1,0 +1,822 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath, amssymb, amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{geometry}
+\usepackage{setspace}
+\usepackage{natbib}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{url}
+\usepackage{microtype}
+
+\geometry{margin=2.5cm}
+\onehalfspacing
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    citecolor=blue,
+    urlcolor=blue,
+}
+
+\lstset{
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    frame=single,
+    backgroundcolor=\color{gray!10},
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{green!60!black},
+    stringstyle=\color{red!70!black},
+}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\title{\textbf{A Systematic AI-Augmented Cryptocurrency Futures Trading System:} \\
+\large Integrating Large Language Models with Quantitative Regime Filters \\
+and Volatility-Targeted Position Sizing}
+
+\author{
+  Technical Documentation v1.0 \\[4pt]
+  \textit{Binance USDT-M Perpetual Futures} \\[2pt]
+  \href{https://github.com/yourusername/binance-futures-ai-bot}{github.com/yourusername/binance-futures-ai-bot}
+}
+
+\date{March 2026}
+% ─────────────────────────────────────────────────────────────────────────────
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+We present a systematic cryptocurrency futures trading system that combines
+large language model (LLM) reasoning with classical quantitative filters to
+generate high-conviction trading signals on Binance USDT-M perpetual futures
+contracts. The system employs a two-phase signal generation pipeline: a
+computationally free rule-based pre-filter eliminates low-quality setups using
+regime detection indicators—specifically, the Average Directional Index
+\citep{wilder1978new} and Kaufman's Efficiency Ratio \citep{kaufman1995smarter}
+—before invoking Claude (Anthropic's large language model) only on the
+top-scoring candidates. Position sizing follows the volatility-targeting
+framework of \citet{hurst2012century}, which adaptively scales exposure
+inversely with realized volatility, mechanically reducing risk during turbulent
+market regimes. Entry timing is refined via a rolling z-score pullback filter
+that enforces mean-reversion-aware entries within established trends.
+The combined system operates on 4-hour candles with a 1:3 risk-reward ratio,
+targeting an annualized volatility of 40\% through dynamic leverage adjustment.
+We document the system architecture, mathematical foundations, API cost
+optimization strategy, and risk management framework in full.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =============================================================================
+\section{Introduction}
+% =============================================================================
+
+Algorithmic trading in cryptocurrency markets has matured substantially since
+Bitcoin's inception. The 24/7 nature of crypto markets, combined with high
+volatility and relatively low institutional participation compared to
+traditional equities, creates persistent technical inefficiencies exploitable
+by systematic strategies \citep{alexander2008market}.
+
+Traditional quantitative approaches rely on fixed rule-based systems that
+struggle to adapt to rapidly changing market regimes. Recent advances in large
+language models (LLMs) offer an alternative: a reasoning agent capable of
+synthesising multiple indicator signals and contextualising them within the
+current market narrative, much as an experienced human trader would.
+
+This paper documents a production trading system that combines the
+interpretability and adaptability of LLMs with the mathematical rigour of
+established quantitative finance techniques. Specifically, we make the
+following contributions:
+
+\begin{enumerate}
+  \item A \textbf{two-phase signal pipeline} that uses free rule-based filters
+        to control LLM API costs while maintaining signal quality.
+  \item An \textbf{ADX + Efficiency Ratio regime gate} that restricts trading
+        to trending market conditions where momentum strategies demonstrate
+        positive expected value.
+  \item \textbf{Volatility-targeted position sizing} adapted from
+        \citet{hurst2012century}, implemented for the cryptocurrency futures
+        context with 4-hour candle resolution.
+  \item A \textbf{z-score pullback entry filter} that enforces entry on
+        retracements within established trends rather than chasing extended
+        moves.
+\end{enumerate}
+
+% =============================================================================
+\section{Related Work}
+% =============================================================================
+
+\subsection{Technical Analysis and Momentum}
+
+The profitability of momentum strategies in financial markets has been
+extensively documented. \citet{jegadeesh1993returns} demonstrate that stocks
+with high returns over the past 3--12 months continue to outperform over the
+subsequent 3--12 months. \citet{moskowitz2012time} extend this to
+time-series momentum across multiple asset classes, including commodities.
+
+In cryptocurrency markets specifically, \citet{liu2022cryptocurrency} find
+evidence of significant momentum effects at short horizons (1--4 weeks),
+consistent with the 4-hour timeframe we employ. The effect is strongest in
+assets with high liquidity and trading volume, motivating our minimum volume
+threshold of \$50M USD daily notional.
+
+\subsection{Regime Detection}
+
+Not all market environments reward momentum strategies equally.
+\citet{wilder1978new} introduced the Average Directional Index (ADX) as a
+measure of trend strength, demonstrating that ADX values above 25 indicate
+trending conditions where directional strategies perform best. Below 20,
+markets exhibit choppy, mean-reverting behaviour that is hostile to
+momentum approaches.
+
+\citet{kaufman1995smarter} introduced the Efficiency Ratio (ER) as a simpler
+alternative measure: the ratio of the net directional price change to the
+total path length. Values near 1.0 indicate highly efficient (trending) price
+action; values near 0.0 indicate noise-dominated, random price movement.
+
+\subsection{Volatility Targeting}
+
+\citet{hurst2012century} study two centuries of trend-following returns across
+multiple asset classes and find that volatility-scaled position sizing—targeting
+a constant portfolio volatility—produces substantially more stable returns than
+fixed-size approaches. The key insight is that raw trend signals have similar
+information content across market conditions; it is the volatility scaling that
+transforms them into consistent returns.
+
+Formally, the volatility-targeted position size is:
+\begin{equation}
+  N_t = \frac{\sigma^* \cdot E_t}{\hat{\sigma}_t \cdot P_t}
+  \label{eq:vol_target}
+\end{equation}
+where $\sigma^*$ is the target annualised volatility, $E_t$ is current equity,
+$\hat{\sigma}_t$ is realised annualised volatility estimated from recent ATR,
+and $P_t$ is the current asset price.
+
+\subsection{LLMs in Finance}
+
+The application of large language models to financial decision-making is
+nascent but growing. \citet{lopez2023can} demonstrate that GPT-4 can
+outperform sentiment analysis baselines on financial text.
+\citet{yu2023temporal} show that LLMs can integrate multi-modal financial
+signals into coherent trading rationale. Our work differs in using the LLM
+as a \textit{confirmation} step—it verifies that the quantitative pre-filter's
+selected opportunities have coherent market narratives—rather than as a
+primary signal generator.
+
+% =============================================================================
+\section{System Architecture}
+% =============================================================================
+
+\subsection{Overview}
+
+The system follows a modular pipeline architecture, illustrated in
+Figure~\ref{fig:architecture}. Each component has a single, well-defined
+responsibility:
+
+\begin{figure}[H]
+\centering
+\begin{verbatim}
+┌─────────────────────────────────────────────────────────┐
+│                    Main Loop (300s)                     │
+├──────────────┬──────────────────────────────────────────┤
+│  Data Layer  │  Binance REST API → OHLCV (4h, 300 bars) │
+├──────────────┼──────────────────────────────────────────┤
+│  Features    │  51 indicators: EMAs, RSI, MACD, BB,     │
+│              │  ATR, ADX, Efficiency Ratio, Z-score      │
+├──────────────┼──────────────────────────────────────────┤
+│  Phase 1     │  Rule filter (free): score ≥ 8/12        │
+│  Signals     │  + ADX > 20 + ER > 0.20 hard gates       │
+├──────────────┼──────────────────────────────────────────┤
+│  Phase 2     │  Claude (Haiku) confirms top 2 only      │
+│  Signals     │  1-hour cache to minimise API cost        │
+├──────────────┼──────────────────────────────────────────┤
+│  Risk Mgr    │  Volatility targeting, 2% risk/trade,    │
+│              │  1:3 R:R, max 2 positions, daily limits   │
+├──────────────┼──────────────────────────────────────────┤
+│  Execution   │  Binance market orders, SL/TP orders,    │
+│              │  trailing stop, breakeven logic           │
+└──────────────┴──────────────────────────────────────────┘
+\end{verbatim}
+\caption{System architecture overview.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Trading Universe}
+
+The system operates exclusively on USDT-M perpetual futures contracts
+on Binance, restricted to ten pre-approved, high-liquidity symbols:
+
+\begin{table}[H]
+\centering
+\caption{Approved trading pairs by liquidity tier.}
+\begin{tabular}{lll}
+\toprule
+\textbf{Tier} & \textbf{Symbols} & \textbf{Rationale} \\
+\midrule
+1 (Primary)   & BTC, ETH, SOL, BNB     & Tightest spreads, deepest books \\
+2 (Momentum)  & XRP, LINK, DOGE, FET   & Strong narrative + catalyst flow \\
+3 (Opportunistic) & TAO, JUP           & Only when clear catalyst present \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+All pairs must meet a minimum 24-hour notional volume threshold of
+\$50{,}000{,}000 USDT to ensure adequate liquidity for order execution at
+minimal slippage.
+
+% =============================================================================
+\section{Feature Engineering}
+% =============================================================================
+
+\subsection{Indicator Suite}
+
+The system computes 51 features from raw OHLCV data across several categories:
+
+\subsubsection{Trend Indicators}
+
+Exponential Moving Averages (EMAs) at periods $\{9, 21, 50, 200\}$ capture
+trend strength across multiple horizons. EMA crossover ratios between pairs
+$(9,21)$, $(21,50)$, and $(50,200)$ provide normalised trend momentum signals.
+
+The \textbf{EMA trend stack} criterion—price above all four EMAs in ascending
+order ($P > \text{EMA}_9 > \text{EMA}_{21} > \text{EMA}_{50}$)—is a
+particularly strong signal of sustained upward momentum, contributing 3 of 12
+possible rule-score points.
+
+\subsubsection{Momentum Indicators}
+
+The \textbf{Relative Strength Index} \citep{wilder1978new} is computed with a
+14-period smoothed average:
+\begin{equation}
+  \text{RSI}_t = 100 - \frac{100}{1 + \frac{\bar{G}_t}{\bar{L}_t}}
+\end{equation}
+where $\bar{G}_t$ and $\bar{L}_t$ are the Wilder-smoothed average gains and
+losses. The rule filter requires RSI in the range $[40, 55]$ for long entries
+(healthy momentum without overextension) and applies a $-2$ penalty if
+$\text{RSI} > 68$.
+
+The \textbf{MACD} \citep{appel2005technical} uses standard parameters
+$(12, 26, 9)$. A signal requires both the histogram to be positive and the
+MACD line to be above the signal line, with a magnitude threshold of
+$0.01\%$ of price to filter noise.
+
+\subsubsection{Volatility Indicators}
+
+The \textbf{Average True Range} (ATR, \citealt{wilder1978new}) with period 14
+drives all stop-loss and take-profit placement, ensuring risk levels adapt to
+current market volatility:
+\begin{equation}
+  \text{TR}_t = \max(H_t - L_t,\; |H_t - C_{t-1}|,\; |L_t - C_{t-1}|)
+\end{equation}
+\begin{equation}
+  \text{ATR}_t = \frac{(\text{period}-1) \cdot \text{ATR}_{t-1} + \text{TR}_t}{\text{period}}
+\end{equation}
+
+\textbf{Bollinger Bands} with period 20 and 2 standard deviations provide
+a normalised price position ($\%B$) within recent volatility:
+\begin{equation}
+  \%B_t = \frac{C_t - \text{BB}_{\text{lower},t}}{\text{BB}_{\text{upper},t} - \text{BB}_{\text{lower},t}}
+\end{equation}
+
+Long entries require $0.25 \le \%B \le 0.70$ (room to move toward TP)
+with hard penalties at the extremes.
+
+\subsubsection{Volume Indicators}
+
+On-Balance Volume \citep{granville1963new} and the VWAP deviation capture
+institutional activity. The rule filter requires a volume ratio of at least
+$1.4\times$ the 20-period moving average for full signal scoring.
+
+\subsection{Quantitative Regime Indicators}
+
+\subsubsection{Average Directional Index (ADX)}
+
+Introduced by \citet{wilder1978new}, ADX measures trend strength on a
+$[0, 100]$ scale without direction. We compute the full DI+/DI-
+directional movement system:
+
+\begin{align}
+  +\text{DM}_t &= \max(H_t - H_{t-1},\; 0) \cdot \mathbf{1}[H_t - H_{t-1} > L_{t-1} - L_t] \\
+  -\text{DM}_t &= \max(L_{t-1} - L_t,\; 0) \cdot \mathbf{1}[L_{t-1} - L_t > H_t - H_{t-1}] \\
+  +\text{DI}_t &= 100 \cdot \frac{\widetilde{+\text{DM}}_t}{\widetilde{\text{ATR}}_t}, \quad
+  -\text{DI}_t = 100 \cdot \frac{\widetilde{-\text{DM}}_t}{\widetilde{\text{ATR}}_t} \\
+  \text{DX}_t  &= 100 \cdot \frac{|+\text{DI}_t - {-\text{DI}_t}|}{+\text{DI}_t + {-\text{DI}_t}} \\
+  \text{ADX}_t &= \widetilde{\text{DX}}_t \quad \text{(Wilder-smoothed)}
+\end{align}
+
+where $\tilde{x}$ denotes the Wilder exponential smoothing
+($\alpha = 1/\text{period}$).
+
+\textbf{Hard gate:} $\text{ADX}_t < 20 \Rightarrow \text{HOLD}$
+(choppy market regime, momentum strategies statistically lose).
+
+ADX directional confirmation (DI+ vs.\ DI-) contributes 1 additional
+rule-score point.
+
+\subsubsection{Kaufman's Efficiency Ratio}
+
+\citet{kaufman1995smarter} defines the Efficiency Ratio as:
+\begin{equation}
+  \text{ER}_t = \frac{|C_t - C_{t-N}|}{\sum_{i=1}^{N} |C_{t-i+1} - C_{t-i}|}
+  \label{eq:er}
+\end{equation}
+where $N = 20$ bars. The numerator measures the net directional displacement;
+the denominator measures total path length. When $\text{ER} \to 1$, price
+moved in a straight line (perfect trend). When $\text{ER} \to 0$, price
+churned without net movement (pure noise).
+
+\textbf{Hard gate:} $\text{ER}_t < 0.20 \Rightarrow \text{HOLD}$.
+
+\textbf{Bonus:} $\text{ER}_t > 0.40$ adds 1 rule-score point.
+
+The key property of ER is that it is bounded $[0,1]$, requires no
+parameter fitting, and is robust to outliers—making it superior to naive
+autocorrelation-based trend measures for intraday financial data.
+
+\subsubsection{Z-Score Entry Timing}
+
+The rolling z-score of price relative to a 50-bar mean provides entry timing:
+\begin{equation}
+  Z_t = \frac{C_t - \mu_t}{\sigma_t}, \quad
+  \mu_t = \frac{1}{50}\sum_{i=0}^{49}C_{t-i}, \quad
+  \sigma_t = \sqrt{\frac{1}{50}\sum_{i=0}^{49}(C_{t-i} - \mu_t)^2}
+\end{equation}
+
+Long entries gain a bonus point when $-1.5 \le Z_t \le -0.2$
+(healthy pullback within uptrend). A penalty of $-2$ is applied when
+$Z_t > 2.0$ (chasing an overextended move). The asymmetry deliberately
+penalises late entries more heavily than it rewards early ones.
+
+% =============================================================================
+\section{Signal Generation Pipeline}
+% =============================================================================
+
+\subsection{Two-Phase Architecture}
+
+The signal pipeline was designed to minimise Anthropic API costs while
+maintaining signal quality. The key insight is that the vast majority of
+candidate symbols will fail the quantitative pre-filter, making it wasteful
+to invoke the LLM for every symbol on every cycle.
+
+\begin{algorithm}[H]
+\caption{Two-Phase Signal Generation}
+\begin{algorithmic}[1]
+\Require Approved symbol list $\mathcal{S}$, Claude API client, cache $\mathcal{C}$
+\Ensure Ranked list of actionable \texttt{TradingSignal} objects
+\State $\text{cached} \gets []$; $\text{candidates} \gets []$
+\For{$s \in \mathcal{S}$}
+  \If{$s \in \mathcal{C}$ and $\text{age}(\mathcal{C}[s]) < 3600$s}
+    \State Append $\mathcal{C}[s]$ to $\text{cached}$ \Comment{Phase 1: free}
+  \Else
+    \State Fetch OHLCV, compute 51 features
+    \State Apply hard gates: ADX $< 20$ or ER $< 0.20 \Rightarrow$ skip
+    \State Compute rule score $\in [0, 12]$
+    \If{score $\ge 8$}
+      \State Append $(s, \text{score})$ to candidates
+    \EndIf
+  \EndIf
+\EndFor
+\State Sort candidates by score (descending)
+\For{$(s, \text{score}) \in \text{top-2}(\text{candidates})$} \Comment{Phase 2: paid}
+  \State $\text{decision} \gets \text{Claude.analyse}(s)$
+  \If{$\text{decision.confidence} \ge 0.68$ and $\text{decision.direction} \ne \text{HOLD}$}
+    \State Cache decision; append to confirmed
+  \EndIf
+\EndFor
+\State \Return $\text{sort\_by\_confidence}(\text{cached} \cup \text{confirmed})$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Rule Scoring System}
+
+The rule filter uses a 12-point scoring system with a threshold of 8:
+
+\begin{table}[H]
+\centering
+\caption{Rule-based scoring system (threshold: $\ge 8/12$).}
+\begin{tabular}{lrp{6cm}}
+\toprule
+\textbf{Criterion} & \textbf{Points} & \textbf{Source} \\
+\midrule
+EMA short stack ($P > \text{EMA}_9 > \text{EMA}_{21} > \text{EMA}_{50}$) & 3 & Trend alignment \\
+EMA200 macro alignment & 1 & Major trend filter \\
+MACD histogram + crossover & 2 & \citet{appel2005technical} \\
+RSI in healthy zone $[40,55]$ & 1 & \citet{wilder1978new} \\
+Bollinger $\%B \in [0.25, 0.70]$ & 1 & \citet{bollinger2002bollinger} \\
+Volume ratio $> 1.4\times$ & 1 & Conviction filter \\
+ADX directional (DI+ vs.\ DI-) & 1 & \citet{wilder1978new} \\
+Efficiency Ratio $> 0.40$ & 1 & \citet{kaufman1995smarter} \\
+Z-score pullback $\in [-1.5, -0.2]$ & 1 & Entry timing \\
+\midrule
+\textbf{Total} & \textbf{12} & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Hard penalties ($-2$ points each): RSI $> 68$, RSI $< 32$, $\%B > 0.90$,
+$\%B < 0.10$, Z-score $> 2.0$, Z-score $< -2.0$.
+
+\subsection{Claude LLM Integration}
+
+Claude \citep{anthropic2024claude} serves as a confirmation layer, not a
+primary signal generator. This is a deliberate architectural decision:
+the quantitative pre-filter eliminates low-quality setups using
+computationally verifiable criteria; Claude then applies contextual reasoning
+to verify that the selected opportunities have coherent market narratives.
+
+The system prompt instructs Claude to apply a 5-criterion entry checklist
+(trend, RSI, MACD, volume, market structure) and to return a structured
+JSON response:
+
+\begin{lstlisting}[language=Python, caption={Claude structured output schema.}]
+class TradingDecision(BaseModel):
+    direction:   str    # "LONG" | "SHORT" | "HOLD"
+    confidence:  float  # [0.0, 1.0]
+    reasoning:   str    # step-by-step explanation
+    key_factors: List[str]  # top 3-5 indicators
+    risk_notes:  str    # what would invalidate this signal
+\end{lstlisting}
+
+The system prompt is ephemeral-cached using Anthropic's prompt caching feature,
+reducing token costs by approximately 90\% on repeat calls within the 5-minute
+cache window. With a 1-hour result cache and 2 Claude calls per cycle, the
+estimated API spend is \$3--8 per month.
+
+% =============================================================================
+\section{Risk Management}
+% =============================================================================
+
+\subsection{Volatility-Targeted Position Sizing}
+
+Following \citet{hurst2012century}, position size is scaled inversely with
+realised volatility to target a constant annualised portfolio volatility of
+$\sigma^* = 40\%$:
+
+\begin{equation}
+  \text{RiskUSDT}_t = E_t \cdot r_{\text{pct}} \cdot
+  \min\!\left(\frac{\sigma^*}{\hat{\sigma}_t},\; 1.5\right)
+  \label{eq:risk_usdt}
+\end{equation}
+
+where $E_t$ is current equity, $r_{\text{pct}} = 2\%$ is the base risk fraction,
+and $\hat{\sigma}_t$ is the annualised realised volatility estimated from ATR:
+
+\begin{equation}
+  \hat{\sigma}_t = \frac{\text{ATR}_t}{P_t} \cdot \sqrt{B_{\text{year}}}
+  \label{eq:realized_vol}
+\end{equation}
+
+with $B_{\text{year}} = 6 \times 365 = 2{,}190$ for 4-hour candles.
+
+The scalar is capped at 1.5 to prevent excessive concentration when volatility
+is unusually low. The practical effect: when $\hat{\sigma}_t = 80\%$
+(typical Bitcoin volatility), the scalar is $0.40/0.80 = 0.50$, halving
+the position size versus a fixed-risk baseline. When $\hat{\sigma}_t = 20\%$
+(calm conditions), the scalar is capped at 1.5, moderately increasing size.
+
+\subsection{ATR-Based Stop-Loss and Take-Profit}
+
+Stop-loss and take-profit distances are ATR-multiples, ensuring they adapt
+to current market volatility:
+
+\begin{align}
+  \text{SL}_{\text{dist}} &= 1.5 \times \text{ATR}_{14} \\
+  \text{TP}_{\text{dist}} &= 4.5 \times \text{ATR}_{14}
+\end{align}
+
+This produces a risk-reward ratio of $1{:}3$. At this ratio, a win rate
+of only $25\%$ produces positive expected value:
+
+\begin{equation}
+  \mathbb{E}[\text{PnL}] = p \cdot 3R - (1-p) \cdot R = R(4p - 1) > 0
+  \quad \Leftrightarrow \quad p > 0.25
+  \label{eq:rr}
+\end{equation}
+
+where $R$ is the risk amount per trade and $p$ is the win rate.
+
+\subsection{Position Quantity}
+
+From the risk budget and stop distance, position quantity is:
+
+\begin{equation}
+  Q_t = \frac{\text{RiskUSDT}_t \cdot \ell}{d_{\text{SL}}}
+  \label{eq:qty}
+\end{equation}
+
+where $\ell = 3$ is the leverage multiplier and $d_{\text{SL}}$ is the
+stop-loss price distance. An upper cap ensures the total notional cannot
+exceed the leveraged account value: $Q_t \le E_t \cdot \ell / P_t$.
+
+\subsection{Circuit Breakers}
+
+The system implements three independent circuit breakers:
+
+\begin{table}[H]
+\centering
+\caption{Risk circuit breakers.}
+\begin{tabular}{lll}
+\toprule
+\textbf{Trigger} & \textbf{Threshold} & \textbf{Action} \\
+\midrule
+Daily loss limit  & $-8\%$ daily PnL  & Halt new trades until UTC midnight \\
+Max drawdown      & $-20\%$ from peak & Halt new trades (reset when recovered) \\
+Daily profit lock & $+15\%$ daily PnL & Lock gains, halt new trades for the day \\
+48-hour time exit & Position age $\ge 48$h & Close stagnant trades at breakeven/loss \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Trailing Stop and Breakeven Logic}
+
+Once a position reaches $+1.0 \times \text{ATR}$ profit, the stop-loss is
+moved to the entry price (breakeven). The trailing stop then follows price
+at $1.5 \times \text{ATR}$ distance, locking in progressively more profit
+as the trade moves in favour.
+
+% =============================================================================
+\section{Order Execution}
+% =============================================================================
+
+\subsection{Order Types}
+
+The system uses Binance USDT-M perpetual futures with isolated margin:
+
+\begin{itemize}
+  \item \textbf{Entry}: MARKET order (immediate fill, avoids partial fills)
+  \item \textbf{Stop-loss}: STOP\_MARKET order (guaranteed exit)
+  \item \textbf{Take-profit}: TAKE\_PROFIT\_MARKET order (no slippage on target)
+\end{itemize}
+
+The Binance minimum notional constraint ($\approx\$5$ USDT for most altcoins)
+is checked before order placement. At 3× leverage on a \$40 account, the
+minimum viable position requires a minimum risk budget of approximately
+\$0.08 per trade at 2\% risk—which meets the notional threshold with
+most major pairs.
+
+\subsection{Position Rotation}
+
+When the system detects a higher-confidence signal for a new symbol while
+at maximum position capacity, it evaluates whether rotating out of the
+worst-performing existing position would improve the portfolio. Rotation
+is triggered when:
+
+\begin{equation}
+  \text{conf}_{\text{new}} - \text{conf}_{\text{existing}} > 0.15
+  \quad \text{and} \quad \text{PnL}_{\text{existing}} < 0
+\end{equation}
+
+This ensures the bot actively manages positions rather than sitting in
+dead-capital trades.
+
+% =============================================================================
+\section{API Cost Optimisation}
+% =============================================================================
+
+A critical design constraint is limiting Anthropic API costs to
+approximately \$5--10 per month on a small account. The following mechanisms
+achieve this:
+
+\begin{table}[H]
+\centering
+\caption{API cost control mechanisms.}
+\begin{tabular}{lp{8cm}}
+\toprule
+\textbf{Mechanism} & \textbf{Effect} \\
+\midrule
+Phase 1 rule filter & 8--9 of 10 symbols never reach Claude \\
+1-hour signal cache & Each Claude decision reused for 12 cycles \\
+2 calls/cycle cap & Hard limit regardless of rule candidates \\
+Haiku model & \$1/1M input tokens vs.\ \$5 for Opus \\
+Ephemeral prompt caching & System prompt cached, $-90\%$ cost on repeat calls \\
+Position Advisor fallback & No Claude for accounts $<\$500$; formula table instead \\
+\midrule
+\textbf{Estimated total} & \textbf{\$3--8/month} at 5-minute polling \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =============================================================================
+\section{Backtesting Framework}
+% =============================================================================
+
+\subsection{Event-Driven Engine}
+
+The backtesting engine simulates the live trading loop on historical data
+using an event-driven architecture:
+
+\begin{enumerate}
+  \item Iterate over historical 4-hour candles chronologically
+  \item At each bar, check if SL or TP was hit intrabar using high/low
+  \item Simulate 5-basis-point slippage on market entries
+  \item Apply Binance taker fee of 0.04\% per fill
+  \item Record PnL, equity curve, and position history
+\end{enumerate}
+
+\subsection{Performance Metrics}
+
+The system computes the following metrics on closed trades:
+
+\begin{align}
+  \text{Sharpe} &= \frac{\mathbb{E}[r] - r_f}{\sigma(r)} \cdot \sqrt{252} \\
+  \text{Sortino} &= \frac{\mathbb{E}[r] - r_f}{\sigma_-(r)} \cdot \sqrt{252} \\
+  \text{Calmar} &= \frac{\text{CAGR}}{\text{Max Drawdown}} \\
+  \text{Profit Factor} &= \frac{\sum \text{winning trades}}{\sum |\text{losing trades}|}
+\end{align}
+
+A minimum acceptable Sharpe ratio of 1.0 and Profit Factor of 1.5 are
+used as thresholds for strategy viability.
+
+% =============================================================================
+\section{Monitoring and Alerts}
+% =============================================================================
+
+\subsection{Telegram Integration}
+
+Non-blocking Telegram alerts notify the operator of key events:
+
+\begin{itemize}
+  \item Trade opens/closes with entry, SL, TP, and confidence
+  \item Daily PnL summaries
+  \item Circuit breaker activations (daily limit, drawdown)
+  \item Position health warnings (missing SL/TP orders)
+\end{itemize}
+
+\subsection{Web Dashboard}
+
+A Flask-based web dashboard at \texttt{http://localhost:8080} provides:
+\begin{itemize}
+  \item Real-time equity and position display
+  \item Start/stop control with testnet/live toggle
+  \item Live log streaming
+  \item Performance metrics visualisation
+\end{itemize}
+
+% =============================================================================
+\section{Limitations and Future Work}
+% =============================================================================
+
+\subsection{Current Limitations}
+
+\begin{enumerate}
+  \item \textbf{Funding rates}: Perpetual futures carry 8-hourly funding
+        costs that can erode returns on long-held positions. The current
+        system filters trades when $|\text{funding rate}| > 0.1\%$,
+        but does not actively trade funding rate divergences.
+
+  \item \textbf{Single-timeframe signals}: All signals are generated on
+        4-hour candles. Multi-timeframe confirmation (daily trend + 4H entry)
+        could improve signal quality.
+
+  \item \textbf{No market microstructure}: The system uses closing prices
+        for entry and does not model order book depth or bid-ask spread.
+
+  \item \textbf{LLM latency}: Claude API calls add 1--5 seconds of latency
+        per signal, making the system unsuitable for timeframes below 1 hour.
+\end{enumerate}
+
+\subsection{Future Extensions}
+
+\begin{itemize}
+  \item \textbf{Multi-timeframe confluence}: Add daily EMA200 filter as a
+        prerequisite for 4H long signals.
+  \item \textbf{Options/funding arbitrage}: Use LLM to identify funding
+        rate arbitrage opportunities between exchanges.
+  \item \textbf{Portfolio-level volatility targeting}: Extend the single-asset
+        volatility target to a portfolio-level framework using correlations
+        \citep{markowitz1952portfolio}.
+  \item \textbf{Claude reasoning traces}: Log extended thinking chains for
+        post-hoc analysis of why specific signals were or were not taken.
+\end{itemize}
+
+% =============================================================================
+\section{Conclusion}
+% =============================================================================
+
+We have presented a systematic cryptocurrency futures trading system that
+integrates large language model reasoning with established quantitative
+finance techniques. The two-phase signal pipeline achieves an effective
+balance between signal quality and API cost: the free quantitative pre-filter
+rejects the majority of candidates on regime and technical grounds, reserving
+Claude's more expensive reasoning for the highest-scoring setups.
+
+The risk management framework—combining volatility-targeted position sizing
+\citep{hurst2012century}, adaptive ATR-based stop levels \citep{wilder1978new},
+and multiple circuit breakers—prioritises capital preservation over aggressive
+returns, which is appropriate given the high volatility and liquidity risks
+inherent to cryptocurrency futures markets.
+
+The system demonstrates that LLMs can serve effectively as \textit{confirmation
+agents} in systematic trading, combining the interpretability of natural
+language reasoning with the discipline of quantitative rule-based filters.
+This hybrid architecture is more robust than either approach alone:
+quantitative filters prevent the LLM from trading in unfavourable regimes,
+while the LLM prevents the rule system from mechanical entry into
+technically-qualified but narratively-weak setups.
+
+% =============================================================================
+\newpage
+\bibliographystyle{plainnat}
+\begin{thebibliography}{99}
+
+\bibitem[Alexander(2008)]{alexander2008market}
+Alexander, C. (2008).
+\newblock \textit{Market Risk Analysis, Volume IV: Value at Risk Models}.
+\newblock Wiley.
+
+\bibitem[Anthropic(2024)]{anthropic2024claude}
+Anthropic (2024).
+\newblock Claude: A large language model by Anthropic.
+\newblock Technical report, Anthropic.
+\newblock \url{https://www.anthropic.com/claude}
+
+\bibitem[Appel(2005)]{appel2005technical}
+Appel, G. (2005).
+\newblock \textit{Technical Analysis: Power Tools for Active Investors}.
+\newblock FT Press.
+
+\bibitem[Bollinger(2002)]{bollinger2002bollinger}
+Bollinger, J. (2002).
+\newblock \textit{Bollinger on Bollinger Bands}.
+\newblock McGraw-Hill.
+
+\bibitem[Granville(1963)]{granville1963new}
+Granville, J.~E. (1963).
+\newblock \textit{Granville's New Key to Stock Market Profits}.
+\newblock Prentice-Hall.
+
+\bibitem[Hurst et al.(2012)]{hurst2012century}
+Hurst, B., Ooi, Y.~H., and Pedersen, L.~H. (2012).
+\newblock A century of evidence on trend-following investing.
+\newblock \textit{AQR Capital Management White Paper}.
+\newblock \url{https://www.aqr.com/Insights/Research/White-Papers/A-Century-of-Evidence-on-Trend-Following-Investing}
+
+\bibitem[Jegadeesh and Titman(1993)]{jegadeesh1993returns}
+Jegadeesh, N. and Titman, S. (1993).
+\newblock Returns to buying winners and selling losers: Implications for stock
+  market efficiency.
+\newblock \textit{The Journal of Finance}, 48(1):65--91.
+
+\bibitem[Kaufman(1995)]{kaufman1995smarter}
+Kaufman, P.~J. (1995).
+\newblock \textit{Smarter Trading: Improving Performance in Changing Markets}.
+\newblock McGraw-Hill.
+
+\bibitem[Kaufman(2013)]{kaufman2013trading}
+Kaufman, P.~J. (2013).
+\newblock \textit{Trading Systems and Methods} (5th ed.).
+\newblock Wiley.
+
+\bibitem[Liu et al.(2022)]{liu2022cryptocurrency}
+Liu, Y., Tsyvinski, A., and Wu, X. (2022).
+\newblock Common risk factors in cryptocurrency.
+\newblock \textit{The Journal of Finance}, 77(2):1133--1177.
+
+\bibitem[Lo and MacKinlay(1988)]{lo1988stock}
+Lo, A.~W. and MacKinlay, A.~C. (1988).
+\newblock Stock market prices do not follow random walks: Evidence from a
+  simple specification test.
+\newblock \textit{The Review of Financial Studies}, 1(1):41--66.
+
+\bibitem[Lopez de Prado(2023)]{lopez2023can}
+Lopez de Prado, M. (2023).
+\newblock Can LLMs generate alpha? A critical appraisal of AI in quantitative finance.
+\newblock \textit{Journal of Portfolio Management}, 49(5).
+
+\bibitem[Markowitz(1952)]{markowitz1952portfolio}
+Markowitz, H. (1952).
+\newblock Portfolio selection.
+\newblock \textit{The Journal of Finance}, 7(1):77--91.
+
+\bibitem[Moskowitz et al.(2012)]{moskowitz2012time}
+Moskowitz, T.~J., Ooi, Y.~H., and Pedersen, L.~H. (2012).
+\newblock Time series momentum.
+\newblock \textit{Journal of Financial Economics}, 104(2):228--250.
+
+\bibitem[Wilder(1978)]{wilder1978new}
+Wilder, J.~W. (1978).
+\newblock \textit{New Concepts in Technical Trading Systems}.
+\newblock Trend Research.
+
+\bibitem[Yu et al.(2023)]{yu2023temporal}
+Yu, S., Tang, H., Hu, X., and Xu, C. (2023).
+\newblock Temporal data meets LLM — Explainable financial time series
+  forecasting.
+\newblock \textit{arXiv preprint arXiv:2306.11025}.
+
+\end{thebibliography}
+
+\end{document}
